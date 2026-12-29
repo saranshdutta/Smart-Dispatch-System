@@ -1,6 +1,8 @@
 
 # 🚗 Smart Ride Matching & Dispatch System
 
+[![Tests](https://github.com/saranshdutta/Smart-Dispatch-System/actions/workflows/tests.yml/badge.svg)](https://github.com/saranshdutta/Smart-Dispatch-System/actions/workflows/tests.yml)
+
 > A production-quality, full-stack ride-hailing simulation platform demonstrating three algorithmic approaches to driver–passenger matching, built for FAANG-level portfolio quality.
 
 ---
