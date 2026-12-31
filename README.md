@@ -3,7 +3,7 @@
 
 [![Tests](https://github.com/saranshdutta/Smart-Dispatch-System/actions/workflows/tests.yml/badge.svg)](https://github.com/saranshdutta/Smart-Dispatch-System/actions/workflows/tests.yml)
 
-> A production-quality, full-stack ride-hailing simulation platform demonstrating three algorithmic approaches to driver–passenger matching, built for FAANG-level portfolio quality.
+> A full-stack ride-hailing simulation that compares three algorithms for matching drivers to passengers, with a REST API, a live dashboard, automated tests and benchmarks.
 
 ---
 

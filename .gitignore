@@ -67,3 +67,6 @@ venv.bak/
 # OS Data
 .DS_Store
 Thumbs.db
+
+# Saved run output
+output.txt
