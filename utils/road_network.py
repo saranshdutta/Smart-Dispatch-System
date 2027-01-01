@@ -146,6 +146,10 @@ class RoadNetwork:
         self._dist_cache[source] = dist
         return dist
 
+    def clear_cache(self) -> None:
+        """Forget cached street distances (so timings start from a cold cache)."""
+        self._dist_cache.clear()
+
     def path(self, source: int, target: int) -> List[int]:
         """Shortest street route from `source` to `target` as a list of nodes."""
         inf = 1 << 60

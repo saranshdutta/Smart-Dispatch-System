@@ -50,3 +50,17 @@ def test_benchmark_endpoint():
     res = client.post("/api/benchmark?num_drivers=20&num_passengers=10")
     assert res.status_code == 200
     assert len(res.json()["benchmark"]) == 4
+
+
+def test_dashboard_is_served_from_the_root():
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "Dispatch Lab" in page.text
+    # the page loads these by relative path, so they must resolve from "/"
+    for asset in ("style.css", "app.js", "engine.js"):
+        assert client.get(f"/{asset}").status_code == 200
+
+
+def test_static_mount_does_not_hide_the_api():
+    assert client.get("/health").json()["status"] == "ok"
+    assert client.get("/api/algorithms").status_code == 200

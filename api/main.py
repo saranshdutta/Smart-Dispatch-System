@@ -1,7 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
 import os
 
 from api.routes import router
@@ -27,15 +26,14 @@ app.add_middleware(
 
 app.include_router(router, prefix="/api")
 
-frontend_dir = os.path.join(os.path.dirname(__file__), "..", "frontend")
-if os.path.isdir(frontend_dir):
-    app.mount("/static", StaticFiles(directory=frontend_dir), name="static")
-
-    @app.get("/", include_in_schema=False)
-    async def serve_frontend():
-        return FileResponse(os.path.join(frontend_dir, "index.html"))
-
 
 @app.get("/health", tags=["System"])
 async def health_check():
     return {"status": "ok", "service": "Smart Dispatch API"}
+
+
+# The dashboard is plain static files (the matching runs in the browser), so it
+# is served from "/". This mount goes last so it never hides the API routes.
+frontend_dir = os.path.join(os.path.dirname(__file__), "..", "frontend")
+if os.path.isdir(frontend_dir):
+    app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="frontend")

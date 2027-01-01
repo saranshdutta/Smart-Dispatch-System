@@ -180,6 +180,11 @@ export class RoadNetwork {
     return dist;
   }
 
+  /** Forget cached street distances (so timings start cold). */
+  clearCache() {
+    this._distCache.clear();
+  }
+
   /** Shortest street route from `source` to `target` as a list of intersections. */
   path(source, target) {
     const dist = new Array(this.nodes.length).fill(Infinity);
@@ -423,10 +428,10 @@ export const MATCHERS = { greedy, heap, dijkstra, optimal };
 // ── scenarios ───────────────────────────────────────────────────────────────
 
 export const PRESETS = {
-  uniform: { label: 'Evenly spread', note: 'Drivers and requests appear anywhere in the city.' },
-  hotspot: { label: 'Rush hour', note: 'Requests bunch up around two busy areas.' },
-  stadium: { label: 'Stadium exit', note: 'Almost every request starts at one spot.' },
-  airport: { label: 'Airport queue', note: 'All drivers wait in one corner; requests are spread out.' },
+  uniform: { label: 'Spread out', note: 'Drivers and riders appear anywhere in the city.' },
+  hotspot: { label: 'Rush hour', note: 'Riders bunch up around two busy areas.' },
+  stadium: { label: 'Stadium', note: 'Almost every rider starts near one spot.' },
+  airport: { label: 'Airport', note: 'All drivers wait in one corner. Riders are spread out.' },
 };
 
 export function generateScenario({
@@ -537,6 +542,7 @@ export function evaluate(pairs, { network, drivers, passengers }) {
 export function compare(scenario, keys = ALGORITHMS.map((a) => a.key)) {
   const results = {};
   for (const key of keys) {
+    scenario.network.clearCache(); // fair timing: nobody reuses another's routes
     const t0 = performance.now();
     const pairs = MATCHERS[key](scenario.drivers, scenario.passengers, scenario.network);
     const runtimeMs = performance.now() - t0;

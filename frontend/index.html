@@ -1,228 +1,143 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Dispatch — Ride Matching System</title>
-  <meta name="description"
-    content="Real-time ride-hailing simulation dashboard showcasing Greedy, Heap, and Dijkstra matching algorithms with live performance metrics." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
-    rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <link rel="stylesheet" href="/static/style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dispatch Lab: four ways to match riders and drivers</title>
+  <meta name="description" content="Four ride-matching algorithms race on the same city, the same drivers and the same riders. See which one drives least. Runs entirely in your browser.">
+  <meta name="theme-color" content="#080b1e">
+  <meta property="og:title" content="Dispatch Lab">
+  <meta property="og:description" content="Same city, same riders, four ways to dispatch. Watch Greedy, Heap, Dijkstra and Optimal race.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23121839'/%3E%3Cpath d='M7 23 L13 10 L19 20 L25 9' fill='none' stroke='%2364d2ff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='25' cy='9' r='3' fill='%2332d74b'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/bricolage-grotesque-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
+  <canvas id="city-bg" aria-hidden="true"></canvas>
 
-  <!-- ── BACKGROUND PARTICLES ─────────────────────────────────────────── -->
-  <div class="bg-grid" aria-hidden="true"></div>
-  <div class="orb orb-1" aria-hidden="true"></div>
-  <div class="orb orb-2" aria-hidden="true"></div>
-  <div class="orb orb-3" aria-hidden="true"></div>
+  <a class="skip" href="#race">Skip to the race</a>
 
-  <!-- ── HEADER ─────────────────────────────────────────────────────────── -->
-  <header class="header">
-    <div class="header-inner">
-      <div class="logo">
-        <span class="logo-icon"><i data-lucide="car-front"></i></span>
-        <div>
-          <span class="logo-title">Smart Dispatch</span>
-          <span class="logo-sub">Ride Matching System</span>
-        </div>
-      </div>
-      <div class="header-status">
-        <span class="status-dot" id="statusDot"></span>
-        <span class="status-label" id="statusLabel">API Offline</span>
-      </div>
-    </div>
+  <header class="bar glass">
+    <a class="brand" href="#top" aria-label="Dispatch Lab, back to top">
+      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M6 24 L12 10 L19 21 L26 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26" cy="8" r="3.2" fill="var(--optimal)"/></svg>
+      <span>Dispatch Lab</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#race">Race</a>
+      <a href="#speed">Speed test</a>
+      <a href="#learn">How they decide</a>
+    </nav>
+    <a class="pill-link" href="https://github.com/saranshdutta/Smart-Dispatch-System" rel="noopener">Source code</a>
   </header>
 
-  <!-- ── MAIN ───────────────────────────────────────────────────────────── -->
-  <main class="main">
-
-    <!-- ── CONTROL PANEL ──────────────────────────────────────────────── -->
-    <section class="card control-panel" aria-label="Simulation Controls">
-      <div class="card-header">
-        <h2 class="card-title"><i data-lucide="sliders"></i> Simulation Controls</h2>
-        <span class="badge badge-algo" id="badgeAlgo">Greedy</span>
-      </div>
-
-      <div class="controls-grid">
-        <div class="control-group">
-          <label for="numDrivers" class="control-label">Drivers</label>
-          <div class="range-wrap">
-            <input type="range" id="numDrivers" min="5" max="100" value="20" class="range-input" />
-            <span class="range-val" id="numDriversVal">20</span>
-          </div>
-        </div>
-        <div class="control-group">
-          <label for="numPassengers" class="control-label">Passengers</label>
-          <div class="range-wrap">
-            <input type="range" id="numPassengers" min="5" max="80" value="15" class="range-input" />
-            <span class="range-val" id="numPassengersVal">15</span>
-          </div>
-        </div>
-        <div class="control-group">
-          <label for="locationSelect" class="control-label">Region (India)</label>
-          <select id="locationSelect" class="select-input">
-            <option value="delhi">Delhi NCR</option>
-            <option value="mumbai">Mumbai</option>
-            <option value="bangalore">Bengaluru</option>
-            <option value="chennai">Chennai</option>
-            <option value="kolkata">Kolkata</option>
-          </select>
-        </div>
-        <div class="control-group">
-          <label for="algoSelect" class="control-label">Algorithm</label>
-          <select id="algoSelect" class="select-input">
-            <option value="greedy">Greedy — O(P × D)</option>
-            <option value="heap">Heap Queue — O((D+P) log D)</option>
-            <option value="dijkstra">Dijkstra — O(P·(V+E) log V)</option>
-          </select>
-        </div>
-        <div class="control-group">
-          <label for="seedInput" class="control-label">Random Seed</label>
-          <input type="number" id="seedInput" value="42" min="0" max="9999" class="number-input" />
-        </div>
-      </div>
-
-      <div class="btn-row">
-        <button id="btnSimulate" class="btn btn-primary" onclick="runSimulation()">
-          <span class="btn-icon"><i data-lucide="play"></i></span> Run Simulation
-        </button>
-        <button id="btnBenchmark" class="btn btn-secondary" onclick="runBenchmark()">
-          <span class="btn-icon"><i data-lucide="bar-chart-2"></i></span> Compare All
-        </button>
-        <button id="btnReset" class="btn btn-ghost" onclick="resetDashboard()">
-          <span class="btn-icon"><i data-lucide="rotate-ccw"></i></span> Reset
-        </button>
-      </div>
-
-      <div id="loadingBar" class="loading-bar hidden">
-        <div class="loading-fill"></div>
-      </div>
+  <main id="top">
+    <section class="hero">
+      <h1>Same city, same riders, four ways to dispatch.</h1>
+      <p>Each algorithm gets the same drivers, the same riders and the same streets. Watch them race to pick everyone up. The one that drives the least wins.</p>
     </section>
 
-    <!-- ── STAT CARDS ─────────────────────────────────────────────────── -->
-    <section class="stat-row" aria-label="Key Metrics">
-      <div class="stat-card" id="statMatches">
-        <div class="stat-icon"><i data-lucide="link"></i></div>
-        <div class="stat-body">
-          <span class="stat-value" id="valMatches">—</span>
-          <span class="stat-name">Total Matches</span>
-        </div>
-      </div>
-      <div class="stat-card" id="statRate">
-        <div class="stat-icon"><i data-lucide="trending-up"></i></div>
-        <div class="stat-body">
-          <span class="stat-value" id="valRate">—</span>
-          <span class="stat-name">Match Rate</span>
-        </div>
-      </div>
-      <div class="stat-card" id="statTime">
-        <div class="stat-icon"><i data-lucide="zap"></i></div>
-        <div class="stat-body">
-          <span class="stat-value" id="valTime">—</span>
-          <span class="stat-name">Exec Time</span>
-        </div>
-      </div>
-      <div class="stat-card" id="statDist">
-        <div class="stat-icon"><i data-lucide="map-pin"></i></div>
-        <div class="stat-body">
-          <span class="stat-value" id="valDist">—</span>
-          <span class="stat-name">Avg Distance</span>
-        </div>
-      </div>
-    </section>
+    <section id="race" aria-labelledby="race-title">
+      <h2 id="race-title" class="sr-only">Race</h2>
 
-    <!-- ── MAP + ALGO INFO ────────────────────────────────────────────── -->
-    <div class="two-col">
+      <form class="dock glass" id="controls" onsubmit="return false">
+        <div class="seg-group scenario" role="group" aria-labelledby="lbl-situation">
+          <span class="label" id="lbl-situation">Situation</span>
+          <div class="seg" id="preset-seg"></div>
+        </div>
 
-      <!-- MAP -->
-      <section class="card map-card" aria-label="Dispatch Map">
-        <div class="card-header">
-          <h2 class="card-title">
-            <i data-lucide="map"></i> Dispatch Map
-            <span class="badge badge-info" id="mapLocationBadge" style="margin-left: 0.5rem; font-size: 0.75rem;">Delhi
-              NCR</span>
-          </h2>
-          <div class="map-legend">
-            <span class="legend-item"><span class="dot dot-driver"></span>Driver</span>
-            <span class="legend-item"><span class="dot dot-passenger"></span>Passenger</span>
-            <span class="legend-item"><span class="dot dot-match"></span>Matched</span>
+        <label class="slider">
+          <span class="label">Drivers <output id="out-drivers">30</output></span>
+          <input type="range" id="in-drivers" min="4" max="80" value="30">
+        </label>
+
+        <label class="slider">
+          <span class="label">Riders <output id="out-riders">24</output></span>
+          <input type="range" id="in-riders" min="3" max="70" value="24">
+        </label>
+
+        <div class="city">
+          <label for="in-seed" class="label">City number</label>
+          <div class="city-row">
+            <input type="number" id="in-seed" min="1" max="99999" value="7" inputmode="numeric">
+            <button type="button" class="btn icon" id="btn-city" aria-label="Build a new random city" title="New city">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><circle cx="15" cy="15" r="1.4" fill="currentColor"/><circle cx="15" cy="9" r="1.4" fill="currentColor"/><circle cx="9" cy="15" r="1.4" fill="currentColor"/></svg>
+            </button>
           </div>
         </div>
-        <div id="mapContainer" class="map-container" aria-label="Ride dispatch map visualization"></div>
-        <div class="map-empty-state" id="mapEmpty">Run a simulation to see the map</div>
+
+        <div class="seg-group speed-ctl" role="group" aria-labelledby="lbl-speed">
+          <span class="label" id="lbl-speed">Speed</span>
+          <div class="seg" id="speed-seg"></div>
+        </div>
+
+        <button type="button" class="btn primary" id="btn-replay">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
+          Replay race
+        </button>
+      </form>
+
+      <p class="insight" id="insight" aria-live="polite">Setting up the city…</p>
+
+      <div class="grid" id="panels"></div>
+
+      <section class="board glass" aria-labelledby="board-title">
+        <div class="board-head">
+          <h2 id="board-title">Scoreboard</h2>
+          <div class="seg-group metric" role="group" aria-labelledby="lbl-metric">
+            <span class="label" id="lbl-metric">Compare by</span>
+            <div class="seg" id="metric-seg"></div>
+          </div>
+        </div>
+        <ol class="bars" id="bars"></ol>
+        <p class="note" id="board-note"></p>
       </section>
+    </section>
 
-      <!-- ALGO INFO -->
-      <section class="card algo-card" aria-label="Algorithm Details">
-        <div class="card-header">
-          <h2 class="card-title"><i data-lucide="cpu"></i> Algorithm Details</h2>
-        </div>
-        <div id="algoInfo" class="algo-info">
-          <div class="algo-placeholder">Select an algorithm and run a simulation to see complexity analysis.</div>
-        </div>
-
-        <!-- Distance distribution chart -->
-        <div class="card-header" style="margin-top:1.5rem;">
-          <h2 class="card-title"><i data-lucide="ruler"></i> Distance Distribution</h2>
-        </div>
-        <div class="chart-wrap">
-          <canvas id="distChart" aria-label="Distance distribution histogram"></canvas>
-        </div>
-      </section>
-    </div>
-
-    <!-- ── BENCHMARK TABLE ────────────────────────────────────────────── -->
-    <section class="card" id="benchmarkSection" aria-label="Benchmark Results" style="display:none;">
-      <div class="card-header">
-        <h2 class="card-title"><i data-lucide="flag"></i> Algorithm Benchmark</h2>
-        <span class="badge badge-info">All 3 Algorithms</span>
+    <section id="speed" class="block" aria-labelledby="speed-title">
+      <div class="block-head">
+        <h2 id="speed-title">How fast is each one?</h2>
+        <p>Deciding who picks up whom takes time, and the time grows with the city. Run a test on your own device: 10 to 400 riders, three runs each, median time shown.</p>
       </div>
-      <div class="table-wrap">
-        <table class="bench-table" id="benchTable">
-          <thead>
-            <tr>
-              <th>Algorithm</th>
-              <th>Time (ms)</th>
-              <th>Matches</th>
-              <th>Match Rate</th>
-              <th>Avg Distance</th>
-              <th>Complexity</th>
-            </tr>
-          </thead>
-          <tbody id="benchBody"></tbody>
-        </table>
-      </div>
-      <div class="chart-wrap" style="max-height:260px;">
-        <canvas id="benchChart" aria-label="Benchmark comparison bar chart"></canvas>
+      <div class="speed glass">
+        <div class="speed-bar">
+          <button type="button" class="btn primary" id="btn-speed">Run speed test</button>
+          <p id="speed-status" class="note" aria-live="polite">Takes a few seconds. Nothing leaves your browser.</p>
+        </div>
+        <figure class="chart">
+          <svg id="speed-chart" viewBox="0 0 760 330" role="img" aria-labelledby="chart-title chart-desc"></svg>
+          <figcaption id="chart-desc" class="note">Each gridline is ten times slower than the one below it. Lines that climb steeply slow down fastest as the city grows.</figcaption>
+        </figure>
+        <details class="numbers">
+          <summary>Show the numbers</summary>
+          <div class="table-wrap"><table id="speed-table"></table></div>
+        </details>
       </div>
     </section>
 
-    <!-- ── TRIP LIST ──────────────────────────────────────────────────── -->
-    <section class="card" id="tripSection" aria-label="Trip List" style="display:none;">
-      <div class="card-header">
-        <h2 class="card-title"><i data-lucide="route"></i> Matched Trips</h2>
-        <span class="badge badge-success" id="tripCount">0 trips</span>
+    <section id="learn" class="block" aria-labelledby="learn-title">
+      <div class="block-head">
+        <h2 id="learn-title">How each one decides</h2>
+        <p>Same job, four strategies. Each step up sees more of the problem, and pays for it in time.</p>
       </div>
-      <div class="trip-list" id="tripList"></div>
+      <div class="learn glass" id="learn-list"></div>
     </section>
 
+    <section class="block trust" aria-labelledby="trust-title">
+      <div class="block-head">
+        <h2 id="trust-title">Why the numbers are fair</h2>
+      </div>
+      <div class="trust-grid">
+        <p><strong>One yardstick.</strong> Greedy and Heap pick by straight-line distance. Dijkstra and Optimal pick by street distance. Afterwards every result is measured the same way: the real route a driver would take.</p>
+        <p><strong>One city.</strong> All four algorithms get the same streets, drivers and riders. Some streets are closed at random, so a straight line often lies.</p>
+        <p><strong>Checked against Python.</strong> This page runs a JavaScript port of the Python engine. 37 automated tests confirm both make identical matches on six test cities.</p>
+      </div>
+    </section>
   </main>
 
-  <!-- ── TOAST ─────────────────────────────────────────────────────────── -->
-  <div id="toast" class="toast flex-toast" role="alert" aria-live="polite"></div>
+  <footer>
+    <p>Dispatch Lab by Saransh Dutta. Built with plain JavaScript, a canvas and no dependencies. <a href="https://github.com/saranshdutta/Smart-Dispatch-System" rel="noopener">Read the code</a>.</p>
+  </footer>
 
-  <script src="/static/app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
-
 </html>

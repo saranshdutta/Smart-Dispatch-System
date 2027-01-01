@@ -1,0 +1,9 @@
+# One-click deploy of the API + dashboard on Render (free plan works).
+services:
+  - type: web
+    name: dispatch-lab
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health

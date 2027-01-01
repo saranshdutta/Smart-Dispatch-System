@@ -1,330 +1,168 @@
-
-# 🚗 Smart Ride Matching & Dispatch System
+# Dispatch Lab
 
 [![Tests](https://github.com/saranshdutta/Smart-Dispatch-System/actions/workflows/tests.yml/badge.svg)](https://github.com/saranshdutta/Smart-Dispatch-System/actions/workflows/tests.yml)
 
-> A full-stack ride-hailing simulation that compares three algorithms for matching drivers to passengers, with a REST API, a live dashboard, automated tests and benchmarks.
+**Four ride-matching algorithms race on the same city. The one that drives least wins.**
 
----
+Greedy, Heap, Dijkstra and Optimal (the Hungarian algorithm) get the same streets, the same drivers and the same riders. Every result is judged by the real street distance a driver would drive. It runs entirely in your browser, and the matching engine is also written in Python with a REST API.
 
-## 📋 Table of Contents
+*(Earlier name: Smart Ride Matching & Dispatch System.)*
 
-- [Overview](#overview)
-- [Features](#features)
-- [Architecture](#architecture)
-- [Algorithms](#algorithms)
-- [Complexity Analysis](#complexity-analysis)
-- [Getting Started](#getting-started)
-- [API Reference](#api-reference)
-- [Running Tests](#running-tests)
-- [Benchmarking](#benchmarking)
-- [Design Patterns](#design-patterns)
-- [Tech Stack](#tech-stack)
+![The four algorithms racing on one city](docs/screenshots/race.gif)
 
----
+<details>
+<summary>More screenshots</summary>
 
-## Overview
+![Dashboard after a race](docs/screenshots/dispatch-lab.png)
+![Scoreboard](docs/screenshots/scoreboard.png)
 
-Smart Dispatch simulates a real-world ride-hailing platform where passengers are matched to the nearest available driver. It is designed to compare three algorithmic strategies — Greedy, Heap (Priority Queue), and Dijkstra (Graph Routing) — across fleet sizes of varying scale, with real-time metrics and a live dashboard.
+</details>
 
----
+## What I found
 
-## Features
+I ran every algorithm on 280 random cities (five sizes from 10 to 200 drivers, spread-out and rush-hour demand). Each number is the average extra driving compared with Optimal, which cannot be beaten on total distance.
 
-| Feature | Details |
-|---|---|
-| **3 Matching Algorithms** | Greedy · Min-Heap · Dijkstra |
-| **Strategy Pattern** | Hot-swap algorithm at runtime |
-| **FastAPI Backend** | RESTful JSON API with Swagger docs |
-| **Premium Dashboard** | Dark glassmorphism UI · Canvas map · Chart.js |
-| **Benchmarking Suite** | Multi-scenario CLI comparison across fleet sizes |
-| **Unit Tests** | 25+ test cases with pytest, fully parametrized |
-| **Seeded Simulation** | Reproducible random generation for deterministic benchmarks |
-| **Haversine Distance** | Real-world geographic distance calculations (km) |
+| Algorithm | Spread-out city | Rush hour | Picks by | Rider order |
+|---|---|---|---|---|
+| Optimal (Hungarian) | 0% | 0% | street distance, all at once | best overall |
+| Heap | 12.0% more | 6.3% more | straight line | closest pair first |
+| Dijkstra | 18.6% more | 9.2% more | street distance | first come, first served |
+| Greedy | 22.7% more | 12.3% more | straight line | first come, first served |
 
----
+![Benchmark chart](benchmark/results.png)
 
-## Architecture
+Three things stood out:
 
-```
-Smart Dispatch/
-├── models/
-│   ├── driver.py          # Driver dataclass — location, availability, rating
-│   ├── passenger.py       # Passenger dataclass — pickup/dropoff, match state
-│   └── trip.py            # Trip result — driver+passenger+route+distance
-│
-├── algorithms/
-│   ├── base.py            # Abstract MatchingAlgorithm (Strategy interface)
-│   ├── greedy.py          # O(P×D) nearest-driver linear scan
-│   ├── heap_match.py      # O((D+P)logD) min-heap optimization
-│   └── dijkstra.py        # O(P·(V+E)logV) graph-based routing
-│
-├── system/
-│   ├── dispatcher.py      # Strategy-pattern dispatcher with algorithm registry
-│   └── simulator.py       # Simulation orchestrator — generate + dispatch + report
-│
-├── utils/
-│   ├── distance.py        # Haversine, Euclidean, Manhattan distance functions
-│   ├── metrics.py         # MetricsCollector — time, match rate, distance stats
-│   └── config.py          # SimulationConfig — validated parameter container
-│
-├── api/
-│   ├── main.py            # FastAPI app — CORS, static file serving, health check
-│   └── routes.py          # /simulate, /drivers, /passengers, /metrics, /benchmark
-│
-├── frontend/
-│   ├── index.html         # Dashboard HTML — controls, stats, map, charts
-│   ├── style.css          # Premium dark glassmorphism design system
-│   └── app.js             # Canvas map, Chart.js, API calls, animations
-│
-├── benchmark/
-│   └── run_benchmark.py   # Multi-scenario comparison across 6 fleet sizes
-│
-├── tests/
-│   ├── test_models.py     # Driver, Passenger, Trip unit tests
-│   ├── test_algorithms.py # All 3 algorithms — parametrized test suite
-│   └── test_dispatcher.py # Dispatcher strategy + Simulator integration tests
-│
-├── main.py                # CLI entry point
-├── pytest.ini
-└── requirements.txt
+1. **The order you decide in matters more than how you measure distance.** Heap uses straight lines but always locks in the closest pair first. It beat Dijkstra, which uses real streets but serves riders in arrival order, in 9 of 10 settings.
+2. **Optimal is not free.** In Python it took about 7 to 20 times longer than Greedy, but still only around 0.1 to 0.3 seconds at 200 drivers.
+3. **An earlier version of this project claimed "Heap is faster than Greedy".** That was wrong. The old Heap always gave exactly the same answer as Greedy. I rewrote it so it really does something different, and fixed the complexity claims.
+
+Reproduce everything: `python benchmark/run_benchmark.py` (about 20 seconds). Numbers are in `benchmark/results.json`. Timings depend on your machine.
+
+## Try it
+
+```bash
+git clone https://github.com/saranshdutta/Smart-Dispatch-System.git
+cd Smart-Dispatch-System
+python -m http.server 8080 --directory frontend
+# open http://localhost:8080
 ```
 
----
+There is nothing to install. The page has:
 
-## Algorithms
+- a live race of all four algorithms, with four situations (spread out, rush hour, stadium exit, airport queue), sliders for drivers and riders, and a city number that builds a different random city
+- a scoreboard you can sort by total driving, average wait, longest wait or decision time
+- a speed test that times each algorithm on your own device, from 10 to 400 riders
+- shareable links: the address bar keeps the settings, so a link reproduces the exact race
 
-### 1. Greedy — Nearest Driver Selection
+## How it works, in plain words
 
-For each passenger (FIFO order), scan all available drivers and pick the one with minimum Haversine distance. Simple, fast, zero preprocessing.
+**The city.** An 18 by 18 grid of intersections. Some streets are closed at random (up to 12% of them), but the city always stays connected. A straight line across a closed stretch often lies about the real drive.
 
-```python
-for passenger in passengers:
-    best = min(available_drivers, key=lambda d: haversine(passenger, d))
-    assign(best, passenger)
-```
+**The four algorithms.**
 
-**Best for:** Small fleets, latency-sensitive matching with minimal infrastructure.
+| | Idea | Time |
+|---|---|---|
+| **Greedy** | Riders in arrival order. Each takes the closest free driver by straight line. | O(P·D) |
+| **Heap** | Put every rider and driver pair in a min-heap. Lock in the closest free pair, repeat. | O(P·D·log(P·D)) |
+| **Dijkstra** | Like Greedy, but "closest" means the shortest drive along open streets, found with Dijkstra's algorithm. | O(P·((V+E) log V + D)) |
+| **Optimal** | Hungarian algorithm: look at the whole table of street distances at once and find the assignment with the smallest total. | O(n²·m) |
 
----
+P is riders, D is drivers, V is intersections and E is streets.
 
-### 2. Heap — Priority Queue Optimization
+**Keeping it fair.** All algorithms run on one city. Afterwards every match is measured the same way, by its real street route, so an algorithm is never graded by its own ruler. Distances are kept as whole numbers (micro-kilometres), so ties break the same way every time and results are exactly repeatable.
 
-Pre-heapify all available drivers by distance for each passenger, then `heappop()` in O(log D) time. Eliminates the O(D) inner scan.
+## Two engines that agree
 
-```python
-heap = [(haversine(p, d), d.id) for d in available_drivers]
-heapq.heapify(heap)
-best_dist, best_id = heapq.heappop(heap)
-```
+The matching logic exists twice: in Python (`algorithms/`, `utils/road_network.py`) and in JavaScript (`frontend/engine.js`), which powers the browser demo. A test keeps them honest:
 
-**Best for:** Large fleets (200+ drivers) where per-passenger savings accumulate.
+- `tools/export_parity_fixture.py` builds six test cities with the Python engine and records every match it makes (`tests/fixtures/parity.json`)
+- `frontend/engine.test.mjs` loads the same cities into the JavaScript engine and checks it makes **identical matches**. For Optimal, where several plans can tie, it checks the total.
+- `tests/test_parity_fixture.py` fails if the saved file is out of date, so the two can't drift apart
 
----
-
-### 3. Dijkstra — Graph-Based Routing
-
-Builds a k-nearest-neighbor road-network graph from all node positions, then runs Dijkstra's SSSP from each passenger's pickup node to find the shortest road-network distance to every available driver.
-
-```
-Graph: nodes = driver positions + pickup/dropoff positions
-Edges: each node → k nearest neighbors (simulated roads)
-SSSP:  Dijkstra from pickup_node → min road dist to any driver
-```
-
-**Best for:** Applications requiring realistic road-aware routing rather than straight-line distances.
-
----
-
-## Complexity Analysis
-
-| Algorithm | Time Complexity | Space Complexity | Preprocessing |
-|---|---|---|---|
-| **Greedy** | O(P × D) | O(1) | None |
-| **Heap** | O((D + P) log D) | O(D) | None |
-| **Dijkstra** | O(P × (V + E) log V) | O(V + E) | Graph build O(N² log N) |
-
-Where:
-- **P** = number of passengers
-- **D** = number of drivers
-- **V** = graph nodes = D + 2P
-- **E** = graph edges = k × V (k = 4 nearest neighbors)
-
-### Practical Trade-offs
-
-```
-Small fleet  (D < 30):  Greedy ≈ Heap ≈ Dijkstra (Greedy wins on simplicity)
-Medium fleet (D ≈ 100): Heap outperforms Greedy by ~40%
-Large fleet  (D > 200): Heap dominates; Dijkstra overhead becomes significant
-Road-aware routing:     Dijkstra is the only correct choice
-```
-
----
-
-## Getting Started
-
-### 1. Install Dependencies
+## Tests
 
 ```bash
 pip install -r requirements.txt
+pytest          # 125 Python tests
+npm test        # 37 browser-engine tests (Node 20+, nothing to install)
 ```
 
-### 2. Start the Backend API
+Some of what is checked: the Hungarian algorithm against brute force on hundreds of random tables, Optimal never losing across many seeds and demand patterns, cities always staying connected, and the API's validation and routes. GitHub Actions runs both suites on every push.
+
+## API
 
 ```bash
-# From the project root
+pip install -r requirements.txt
 uvicorn api.main:app --reload --port 8000
 ```
 
-The API will be live at: **http://127.0.0.1:8000**  
-Swagger docs at: **http://127.0.0.1:8000/docs**  
-Dashboard at: **http://127.0.0.1:8000/**
+The dashboard is served at `http://127.0.0.1:8000/` and interactive API docs at `/docs`.
 
-### 3. Open the Dashboard
-
-Either visit `http://127.0.0.1:8000/` in your browser, or open `frontend/index.html` directly.
-
-### 4. CLI Usage
-
-```bash
-# Run a greedy simulation
-python main.py --algorithm greedy --drivers 20 --passengers 15
-
-# Run a heap simulation
-python main.py --algorithm heap --drivers 50 --passengers 40
-
-# Run a Dijkstra simulation
-python main.py --algorithm dijkstra --drivers 10 --passengers 8
-
-# Compare all algorithms in a single run
-python main.py --benchmark --drivers 30 --passengers 20
-
-# Output raw JSON
-python main.py --algorithm heap --json
-```
-
----
-
-## API Reference
-
-| Method | Endpoint | Description |
+| Method | Endpoint | What it does |
 |---|---|---|
-| `POST` | `/api/simulate` | Run a simulation with given parameters |
-| `GET` | `/api/drivers` | List drivers from last simulation |
-| `GET` | `/api/passengers` | List passengers from last simulation |
-| `GET` | `/api/metrics` | Performance metrics from last simulation |
-| `GET` | `/api/trips` | Matched trip list from last simulation |
-| `GET` | `/api/algorithms` | List available algorithms with complexity |
-| `POST` | `/api/benchmark` | Run all 3 algorithms and compare |
-| `GET` | `/health` | API health check |
-
-### POST `/api/simulate` request body
-
-```json
-{
-  "num_drivers":    20,
-  "num_passengers": 15,
-  "algorithm":      "greedy",
-  "seed":           42,
-  "lat_min":        28.40,
-  "lat_max":        28.90,
-  "lon_min":        77.00,
-  "lon_max":        77.50
-}
-```
-
----
-
-## Running Tests
+| `POST` | `/api/compare` | Race all four algorithms on one city and rank them |
+| `POST` | `/api/simulate` | Run one algorithm |
+| `POST` | `/api/benchmark` | Quick comparison with default settings |
+| `GET` | `/api/algorithms` | Algorithms with their complexity |
+| `GET` | `/api/drivers`, `/api/passengers`, `/api/trips`, `/api/metrics` | Data from the last simulation |
+| `GET` | `/health` | Health check |
 
 ```bash
-# Run all tests with verbose output
-pytest
-
-# Run a specific test file
-pytest tests/test_algorithms.py -v
-
-# Run only greedy tests
-pytest tests/test_algorithms.py -k "greedy"
-
-# Show test coverage summary
-pytest --tb=short
+curl -X POST localhost:8000/api/compare \
+  -H "Content-Type: application/json" \
+  -d '{"num_drivers": 40, "num_passengers": 30, "seed": 7, "demand": "hotspot"}'
 ```
 
-Expected output: **25+ tests passing** across models, algorithms, and dispatcher.
+Each result includes `optimality_gap_pct`, the extra driving compared with the best algorithm.
 
----
-
-## Benchmarking
+### Command line
 
 ```bash
-python benchmark/run_benchmark.py
+python main.py --benchmark --drivers 40 --passengers 30 --seed 7
 ```
 
-Runs all 3 algorithms against 6 fleet-size scenarios (D=10 to D=500) and prints a formatted table:
-
 ```
-══════════════════════════════════════════════════════════════════════════════════════════
-  Smart Dispatch System — Full Algorithm Benchmark
-══════════════════════════════════════════════════════════════════════════════════════════
-Scenario               Algorithm                      Time (ms)    Matches  Match%  Avg Dist (km)
-──────────────────────────────────────────────────────────────────────────────────────────
-  D= 10, P=  8        Greedy Nearest Driver               0.241         8  100.0%        18.4721
-  D= 10, P=  8        Heap Priority Queue                 0.193         8  100.0%        18.4721
-  D= 10, P=  8        Dijkstra Graph Routing              8.102         8  100.0%        19.1034
-...
+Algorithm                   Total km  Avg ETA  p95 km     Gap  Time (ms)
+Optimal (Hungarian)            42.70   2.85m    2.76   +0.0%       7.08
+Dijkstra Road Routing          45.45   3.03m    2.69   +6.5%       6.12
+Heap Closest-Pair              47.31   3.15m    3.96  +10.8%       3.11
+Greedy Nearest Driver          48.21   3.21m    2.69  +12.9%       0.80
 ```
 
-Results are saved to `benchmark/results.json`.
+(One city, one run. The benchmark above averages many cities.)
 
----
+## Project layout
 
-## Design Patterns
-
-### Strategy Pattern
-
-The `Dispatcher` class accepts any `MatchingAlgorithm` subclass and delegates work to it:
-
-```python
-dispatcher = Dispatcher("heap")          # selects HeapMatcher
-dispatcher.set_algorithm("dijkstra")     # hot-swaps to DijkstraMatcher
-trips = dispatcher.dispatch(drivers, passengers)
+```
+algorithms/     greedy, heap_match, dijkstra, optimal (Hungarian) + a shared base class
+models/         Driver, Passenger, Trip
+system/         dispatcher (Strategy pattern), simulator (city + demand), compare (fair race)
+utils/          road network, distance maths, metrics, config
+api/            FastAPI app and routes; also serves the dashboard
+frontend/       the dashboard: engine.js (JS port), app.js, style.css, engine tests
+benchmark/      run_benchmark.py, results.json, results.png
+tests/          pytest suite and the parity fixture
+tools/          export_parity_fixture.py
 ```
 
-This satisfies the **Open/Closed Principle** — new algorithms can be added by creating a new subclass of `MatchingAlgorithm` and registering it in `ALGORITHM_REGISTRY`.
+The `Dispatcher` takes any algorithm that follows the `MatchingAlgorithm` interface, so adding a fifth one means writing one class and registering it. That is the Strategy pattern and the Open/Closed principle in practice.
 
-### Separation of Concerns
+## Deploy
 
-| Layer | Responsibility |
-|---|---|
-| `models/` | Pure data — no business logic |
-| `algorithms/` | Pure matching logic — no I/O |
-| `system/` | Orchestration — no HTTP |
-| `api/` | HTTP + serialization — no domain logic |
-| `utils/` | Math + config — stateless helpers |
+- **Just the demo (recommended).** It is static files. Deploy the `frontend` folder to Vercel, Netlify or GitHub Pages. On Vercel, set the Root Directory to `frontend` and the framework to Other.
+- **API and demo together.** Use the included `Dockerfile` or `render.yaml` (Render, free plan).
 
----
+## Limits
 
-## Tech Stack
+- The city is synthetic. It is a grid with random closed streets, not real map data.
+- Trips are one-way pickups at a fixed 30 km/h for wait times. There is no traffic, and drivers don't become free again.
+- Optimal minimises total driving, not the longest single wait. The scoreboard lets you compare both.
 
-| Component | Technology |
-|---|---|
-| Language | Python 3.10+ |
-| Backend | FastAPI + Uvicorn |
-| Validation | Pydantic v2 |
-| Frontend | Vanilla HTML/CSS/JS |
-| Charts | Chart.js 4 |
-| Map | HTML Canvas API |
-| Tests | pytest |
-| Distance | Haversine formula |
+## Tech
 
----
+Python 3.12, FastAPI, Pydantic, pytest. Browser: plain JavaScript, Canvas, CSS (no frameworks, no dependencies). Font: Bricolage Grotesque (SIL Open Font License, included in `frontend/fonts`).
 
 ## License
 
-MIT — free to use, modify, and distribute.
-
----
-
-*Built as a portfolio project demonstrating Design and Analysis of Algorithms (DAA), system design, and full-stack engineering.*
-
+MIT

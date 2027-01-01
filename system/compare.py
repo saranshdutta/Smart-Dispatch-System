@@ -40,6 +40,8 @@ def compare_algorithms(
     for key in keys:
         fleet = copy.deepcopy(drivers)          # each algorithm gets a fresh copy
         requests = copy.deepcopy(passengers)
+        if network is not None:
+            network.clear_cache()               # fair timing: nobody reuses another's routes
         dispatcher = Dispatcher(key, network=network)
         trips = dispatcher.dispatch(fleet, requests)
         metrics = dispatcher.metrics.to_dict()
