@@ -2,8 +2,9 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from system.simulator import Simulator
+from system.compare import compare_algorithms
 from system.dispatcher import Dispatcher
+from system.simulator import Simulator
 from utils.config import SimulationConfig
 
 router = APIRouter()
@@ -13,11 +14,22 @@ class SimulateRequest(BaseModel):
     num_drivers: int = Field(default=20, ge=1, le=500)
     num_passengers: int = Field(default=15, ge=1, le=500)
     algorithm: str = Field(default="greedy")
-    lat_min: float = Field(default=28.40)
-    lat_max: float = Field(default=28.90)
-    lon_min: float = Field(default=77.00)
-    lon_max: float = Field(default=77.50)
+    lat_min: float = Field(default=28.58)
+    lat_max: float = Field(default=28.68)
+    lon_min: float = Field(default=77.15)
+    lon_max: float = Field(default=77.27)
     seed: int = Field(default=42)
+    demand: str = Field(default="uniform", description="'uniform' or 'hotspot'")
+
+
+class CompareRequest(BaseModel):
+    num_drivers: int = Field(default=40, ge=1, le=300)
+    num_passengers: int = Field(default=30, ge=1, le=300)
+    seed: int = Field(default=42)
+    demand: str = Field(default="uniform", description="'uniform' or 'hotspot'")
+    include_scenario: bool = Field(
+        default=True, description="Include the road network, drivers and passengers"
+    )
 
 
 _last_result: dict = {}
@@ -41,6 +53,7 @@ async def simulate(body: SimulateRequest):
             lon_min=body.lon_min,
             lon_max=body.lon_max,
             seed=body.seed,
+            demand=body.demand,
         )
         config.validate()
     except ValueError as e:
@@ -90,34 +103,54 @@ async def list_algorithms():
     return {"algorithms": Dispatcher.available_algorithms()}
 
 
+@router.post("/compare", tags=["Analytics"])
+async def compare(body: CompareRequest):
+    """
+    Race every algorithm on the same city, fleet and requests.
+
+    Each trip is measured on the road network, so all algorithms are judged by
+    real street distance. `optimality_gap_pct` shows how far each one is from
+    the best total.
+    """
+    try:
+        config = SimulationConfig(
+            num_drivers=body.num_drivers,
+            num_passengers=body.num_passengers,
+            seed=body.seed,
+            demand=body.demand,
+        )
+        config.validate()
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return compare_algorithms(config, include_scenario=body.include_scenario)
+
+
 @router.post("/benchmark", tags=["Analytics"])
 async def run_benchmark(
     num_drivers: int = Query(default=30, ge=5, le=200),
     num_passengers: int = Query(default=20, ge=5, le=200),
     seed: int = Query(default=99),
-    lat_min: float = Query(default=28.40),
-    lat_max: float = Query(default=28.90),
-    lon_min: float = Query(default=77.00),
-    lon_max: float = Query(default=77.50),
+    demand: str = Query(default="uniform"),
 ):
     """
-    Run all three algorithms on identical input and return a side-by-side
-    performance comparison.
+    Run all algorithms on identical input and return a side-by-side
+    performance comparison (metrics only, no trip details).
     """
-    results = []
-    for algo_key in ["greedy", "heap", "dijkstra"]:
+    try:
         config = SimulationConfig(
             num_drivers=num_drivers,
             num_passengers=num_passengers,
-            algorithm=algo_key,
-            lat_min=lat_min,
-            lat_max=lat_max,
-            lon_min=lon_min,
-            lon_max=lon_max,
             seed=seed,
+            demand=demand,
         )
-        simulator = Simulator(config)
-        result = simulator.run()
-        results.append(result["metrics"])
+        config.validate()
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
-    return {"benchmark": results, "num_drivers": num_drivers, "num_passengers": num_passengers}
+    out = compare_algorithms(config, include_scenario=False)
+    return {
+        "benchmark": [out["results"][k]["metrics"] for k in out["ranking"]],
+        "num_drivers": num_drivers,
+        "num_passengers": num_passengers,
+        "best": out["best"],
+    }

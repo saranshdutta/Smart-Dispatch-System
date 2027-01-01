@@ -13,6 +13,9 @@ class Trip:
     pickup_distance: float = 0.0
     trip_distance: float = 0.0
     route: List[tuple] = field(default_factory=list)
+    # Street route (lat, lon points) the driver takes to reach the passenger.
+    # Filled in when the dispatcher has a road network to measure with.
+    pickup_path: List[tuple] = field(default_factory=list)
     algorithm_used: str = ""
     status: str = "pending"
 
@@ -32,6 +35,7 @@ class Trip:
             "trip_distance": round(self.trip_distance, 4),
             "total_distance": round(self.total_distance, 4),
             "route": self.route,
+            "pickup_path": [[round(a, 6), round(b, 6)] for a, b in self.pickup_path],
             "algorithm_used": self.algorithm_used,
             "status": self.status,
         }

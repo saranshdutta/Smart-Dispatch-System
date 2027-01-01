@@ -1,19 +1,22 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from algorithms.base import MatchingAlgorithm
+from algorithms.dijkstra import DijkstraMatcher
 from algorithms.greedy import GreedyMatcher
 from algorithms.heap_match import HeapMatcher
-from algorithms.dijkstra import DijkstraMatcher
+from algorithms.optimal import OptimalMatcher
 from models.driver import Driver
 from models.passenger import Passenger
 from models.trip import Trip
 from utils.metrics import MetricsCollector
+from utils.road_network import MICRO, RoadNetwork
 
 
 ALGORITHM_REGISTRY: dict = {
     "greedy": GreedyMatcher,
     "heap": HeapMatcher,
     "dijkstra": DijkstraMatcher,
+    "optimal": OptimalMatcher,
 }
 
 
@@ -24,15 +27,20 @@ class Dispatcher:
     The algorithm can be swapped at runtime without modifying any client code,
     fully demonstrating the Open/Closed Principle.
 
+    If a road network is supplied, every trip is measured on it after matching,
+    so all algorithms are judged by the same yardstick: the real street
+    distance a driver has to cover, not what the algorithm *thought* it was.
+
     Usage:
-        dispatcher = Dispatcher("heap")
+        dispatcher = Dispatcher("heap", network=city)
         trips = dispatcher.dispatch(drivers, passengers)
         print(dispatcher.metrics)
     """
 
-    def __init__(self, algorithm: str = "greedy"):
+    def __init__(self, algorithm: str = "greedy", network: Optional[RoadNetwork] = None):
         self._algorithm_key = algorithm
         self._strategy: MatchingAlgorithm = self._resolve(algorithm)
+        self._network = network
         self._metrics: Optional[MetricsCollector] = None
         self._last_trips: List[Trip] = []
 
@@ -70,8 +78,8 @@ class Dispatcher:
         """
         Run the selected algorithm against the given fleet and passengers.
 
-        Resets driver/passenger state before each call so the dispatcher
-        can be reused across multiple simulation runs cleanly.
+        The timer covers only the matching itself (including any cost tables
+        the algorithm builds), not the road measurement that follows.
 
         Returns:
             List of completed Trip objects.
@@ -83,12 +91,42 @@ class Dispatcher:
         )
 
         metrics.start()
-        trips = self._strategy.match(drivers, passengers, metrics)
+        trips = self._strategy.match(drivers, passengers, metrics, self._network)
         metrics.stop()
+
+        if self._network is not None:
+            self._measure_on_roads(trips, drivers, passengers, metrics)
 
         self._metrics = metrics
         self._last_trips = trips
         return trips
+
+    def _measure_on_roads(
+        self,
+        trips: List[Trip],
+        drivers: List[Driver],
+        passengers: List[Passenger],
+        metrics: MetricsCollector,
+    ) -> None:
+        """Replace each trip's distances with the true street distances."""
+        net = self._network
+        driver_by_id: Dict[str, Driver] = {d.id: d for d in drivers}
+        passenger_by_id: Dict[str, Passenger] = {p.id: p for p in passengers}
+
+        metrics.distances = []
+        for trip in trips:
+            d = driver_by_id[trip.driver_id]
+            p = passenger_by_id[trip.passenger_id]
+            d_pos = (d.latitude, d.longitude)
+            p_pos = (p.pickup_lat, p.pickup_lon)
+            drop_pos = (p.dropoff_lat, p.dropoff_lon)
+
+            trip.pickup_distance = net.cost_micro_km(d_pos, p_pos) / MICRO
+            trip.trip_distance = net.cost_micro_km(p_pos, drop_pos) / MICRO
+
+            node_path = net.path(net.nearest_node(*d_pos), net.nearest_node(*p_pos))
+            trip.pickup_path = [d_pos] + [net.nodes[n] for n in node_path] + [p_pos]
+            metrics.distances.append(trip.pickup_distance)
 
     def algorithm_info(self) -> dict:
         return {
@@ -100,17 +138,12 @@ class Dispatcher:
 
     @staticmethod
     def available_algorithms() -> List[dict]:
-        strategies = {
-            "greedy": GreedyMatcher(),
-            "heap": HeapMatcher(),
-            "dijkstra": DijkstraMatcher(),
-        }
         return [
             {
-                "key": k,
-                "name": v.name,
-                "time_complexity": v.time_complexity,
-                "space_complexity": v.space_complexity,
+                "key": key,
+                "name": cls().name,
+                "time_complexity": cls().time_complexity,
+                "space_complexity": cls().space_complexity,
             }
-            for k, v in strategies.items()
+            for key, cls in ALGORITHM_REGISTRY.items()
         ]

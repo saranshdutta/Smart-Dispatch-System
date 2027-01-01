@@ -1,11 +1,12 @@
-from typing import List
+from typing import List, Optional
 
 from algorithms.base import MatchingAlgorithm
 from models.driver import Driver
 from models.passenger import Passenger
 from models.trip import Trip
-from utils.distance import haversine_distance
+from utils.distance import haversine_distance, haversine_micro_km
 from utils.metrics import MetricsCollector
+from utils.road_network import RoadNetwork
 
 
 class GreedyMatcher(MatchingAlgorithm):
@@ -41,6 +42,7 @@ class GreedyMatcher(MatchingAlgorithm):
         drivers: List[Driver],
         passengers: List[Passenger],
         metrics: MetricsCollector,
+        network: Optional[RoadNetwork] = None,
     ) -> List[Trip]:
         trips: List[Trip] = []
         available = [d for d in drivers if d.available]
@@ -53,7 +55,7 @@ class GreedyMatcher(MatchingAlgorithm):
             best_distance = float("inf")
 
             for driver in available:
-                dist = haversine_distance(
+                dist = haversine_micro_km(
                     passenger.pickup_lat,
                     passenger.pickup_lon,
                     driver.latitude,
@@ -74,7 +76,7 @@ class GreedyMatcher(MatchingAlgorithm):
                 trip = Trip(
                     driver_id=best_driver.id,
                     passenger_id=passenger.id,
-                    pickup_distance=best_distance,
+                    pickup_distance=best_distance / 1_000_000,
                     trip_distance=trip_distance,
                     route=[
                         (best_driver.latitude, best_driver.longitude),
@@ -88,7 +90,7 @@ class GreedyMatcher(MatchingAlgorithm):
                 best_driver.mark_busy()
                 passenger.assign_driver(best_driver.id)
                 available.remove(best_driver)
-                metrics.record_match(best_distance)
+                metrics.record_match(best_distance / 1_000_000)
                 trips.append(trip)
 
         return trips

@@ -42,11 +42,11 @@ class TestDispatcher:
         assert d.metrics is not None
         assert d.metrics.total_matches == 1
 
-    def test_available_algorithms_returns_three(self):
+    def test_available_algorithms_returns_four(self):
         algos = Dispatcher.available_algorithms()
-        assert len(algos) == 3
+        assert len(algos) == 4
         keys = {a["key"] for a in algos}
-        assert keys == {"greedy", "heap", "dijkstra"}
+        assert keys == {"greedy", "heap", "dijkstra", "optimal"}
 
     def test_algorithm_info_has_complexity(self):
         d = Dispatcher("dijkstra")

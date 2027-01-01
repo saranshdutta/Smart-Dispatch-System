@@ -9,10 +9,10 @@ from api.routes import router
 app = FastAPI(
     title="Smart Ride Matching & Dispatch System",
     description=(
-        "A production-quality ride-hailing simulation backend demonstrating "
-        "Greedy, Heap, and Dijkstra matching algorithms with real-time metrics."
+        "A ride-hailing simulation backend that races four matching algorithms "
+        "(Greedy, Heap, Dijkstra, Optimal) on one city road network."
     ),
-    version="1.0.0",
+    version="2.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
 )

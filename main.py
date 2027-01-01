@@ -5,7 +5,8 @@ Usage:
     python main.py --algorithm greedy --drivers 20 --passengers 15
     python main.py --algorithm heap --drivers 50 --passengers 40
     python main.py --algorithm dijkstra --drivers 10 --passengers 8
-    python main.py --benchmark
+    python main.py --algorithm optimal --drivers 30 --passengers 25
+    python main.py --benchmark --demand hotspot
 """
 
 import argparse
@@ -39,6 +40,7 @@ def run_simulation(args):
         num_passengers=args.passengers,
         algorithm=args.algorithm,
         seed=args.seed,
+        demand=args.demand,
     )
 
     print(f"\n🚗  Smart Dispatch System — Running '{args.algorithm}' algorithm")
@@ -66,32 +68,40 @@ def run_simulation(args):
 
 
 def run_benchmark(args):
+    from system.compare import compare_algorithms
+
     print("\n🏁  Smart Dispatch System — Algorithm Benchmark")
     print_separator("═")
-    print(f"   Drivers: {args.drivers} | Passengers: {args.passengers} | Seed: {args.seed}\n")
+    print(
+        f"   Drivers: {args.drivers} | Passengers: {args.passengers} | "
+        f"Seed: {args.seed} | Demand: {args.demand}\n"
+    )
 
-    header = f"{'Algorithm':<30} {'Time (ms)':>12} {'Matches':>10} {'Match%':>8} {'Avg Dist':>12}"
+    config = SimulationConfig(
+        num_drivers=args.drivers,
+        num_passengers=args.passengers,
+        seed=args.seed,
+        demand=args.demand,
+    )
+    out = compare_algorithms(config, include_scenario=False)
+
+    header = (
+        f"{'Algorithm':<26} {'Total km':>9} {'Avg ETA':>8} {'p95 km':>7} "
+        f"{'Gap':>7} {'Time (ms)':>10}"
+    )
     print(header)
     print_separator()
-
-    for algo_key in ["greedy", "heap", "dijkstra"]:
-        config = SimulationConfig(
-            num_drivers=args.drivers,
-            num_passengers=args.passengers,
-            algorithm=algo_key,
-            seed=args.seed,
-        )
-        simulator = Simulator(config)
-        result = simulator.run()
-        m = result["metrics"]
+    for key in out["ranking"]:
+        m = out["results"][key]["metrics"]
+        gap = m["optimality_gap_pct"]
         print(
-            f"{m['algorithm']:<30} "
-            f"{m['execution_time_ms']:>11.3f} "
-            f"{m['total_matches']:>10} "
-            f"{m['match_rate_pct']:>7.1f}% "
-            f"{m['average_distance']:>11.4f}"
+            f"{m['algorithm']:<26} "
+            f"{m['total_pickup_km']:>9.2f} "
+            f"{m['average_eta_min']:>6.2f}m "
+            f"{m['p95_pickup_km']:>7.2f} "
+            f"{('+' + format(gap, '.1f') + '%') if gap is not None else 'n/a':>7} "
+            f"{m['execution_time_ms']:>10.2f}"
         )
-
     print_separator()
     print("\n✅  Benchmark complete.\n")
 
@@ -102,11 +112,15 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--algorithm", choices=["greedy", "heap", "dijkstra"], default="greedy"
+        "--algorithm", choices=["greedy", "heap", "dijkstra", "optimal"], default="greedy"
     )
     parser.add_argument("--drivers", type=int, default=20)
     parser.add_argument("--passengers", type=int, default=15)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--demand", choices=["uniform", "hotspot"], default="uniform",
+        help="Where passengers appear: spread out, or bunched in busy areas",
+    )
     parser.add_argument("--benchmark", action="store_true", help="Compare all algorithms")
     parser.add_argument("--json", action="store_true", help="Output raw JSON result")
 

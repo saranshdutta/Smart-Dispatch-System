@@ -4,6 +4,7 @@ from models.passenger import Passenger
 from algorithms.greedy import GreedyMatcher
 from algorithms.heap_match import HeapMatcher
 from algorithms.dijkstra import DijkstraMatcher
+from algorithms.optimal import OptimalMatcher
 from utils.metrics import MetricsCollector
 
 
@@ -27,7 +28,9 @@ DRIVER_COORDS = [(28.5, 77.1), (28.6, 77.2), (28.7, 77.3)]
 PASSENGER_COORDS = [(28.51, 77.11), (28.61, 77.21)]
 
 
-@pytest.mark.parametrize("MatcherClass", [GreedyMatcher, HeapMatcher, DijkstraMatcher])
+@pytest.mark.parametrize(
+    "MatcherClass", [GreedyMatcher, HeapMatcher, DijkstraMatcher, OptimalMatcher]
+)
 class TestAllAlgorithms:
     def test_matches_within_available_drivers(self, MatcherClass):
         drivers = make_drivers(DRIVER_COORDS)

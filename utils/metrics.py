@@ -17,6 +17,7 @@ class MetricsCollector:
     total_passengers: int = 0
     total_drivers: int = 0
     distances: List[float] = field(default_factory=list)
+    speed_kmh: float = 30.0  # assumed average city driving speed
     _start_time: float = field(default=0.0, repr=False, compare=False)
     _end_time: float = field(default=0.0, repr=False, compare=False)
 
@@ -49,6 +50,31 @@ class MetricsCollector:
         return round(sum(self.distances) / len(self.distances), 4)
 
     @property
+    def total_distance(self) -> float:
+        return round(sum(self.distances), 4)
+
+    @property
+    def p95_distance(self) -> float:
+        """95th-percentile pickup distance (nearest-rank method)."""
+        if not self.distances:
+            return 0.0
+        ordered = sorted(self.distances)
+        rank = max(1, -(-95 * len(ordered) // 100))  # ceil(0.95 * n)
+        return round(ordered[rank - 1], 4)
+
+    def eta_minutes(self, km: float) -> float:
+        """Driving time for a distance at the assumed average city speed."""
+        return km / self.speed_kmh * 60
+
+    @property
+    def average_eta_min(self) -> float:
+        return round(self.eta_minutes(self.average_distance), 2)
+
+    @property
+    def max_eta_min(self) -> float:
+        return round(self.eta_minutes(self.max_distance), 2)
+
+    @property
     def min_distance(self) -> float:
         return round(min(self.distances), 4) if self.distances else 0.0
 
@@ -67,6 +93,11 @@ class MetricsCollector:
             "average_distance": self.average_distance,
             "min_distance": self.min_distance,
             "max_distance": self.max_distance,
+            "unmatched": self.total_passengers - self.total_matches,
+            "total_pickup_km": self.total_distance,
+            "p95_pickup_km": self.p95_distance,
+            "average_eta_min": self.average_eta_min,
+            "max_eta_min": self.max_eta_min,
         }
 
     def __repr__(self) -> str:

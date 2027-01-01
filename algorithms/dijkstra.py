@@ -1,138 +1,44 @@
-import heapq
-import math
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional
 
 from algorithms.base import MatchingAlgorithm
+from algorithms.common import MICRO, build_trip
 from models.driver import Driver
 from models.passenger import Passenger
 from models.trip import Trip
-from utils.distance import haversine_distance
 from utils.metrics import MetricsCollector
-
-
-def _build_road_graph(
-    drivers: List[Driver],
-    passengers: List[Passenger],
-    k_nearest: int = 4,
-) -> Tuple[List[tuple], Dict[str, int]]:
-    """
-    Build an undirected weighted graph from driver and passenger location nodes.
-
-    Each node is a (lat, lon) location. Edges connect each node to its
-    k_nearest neighbors based on Haversine distance, simulating a road network.
-
-    Returns:
-        adjacency: list of adjacency lists  adj[node_id] = [(neighbor_id, weight)]
-        node_index: mapping from label string to node id
-    """
-    nodes: List[Tuple[float, float]] = []
-    node_index: Dict[str, int] = {}
-
-    for d in drivers:
-        label = f"driver_{d.id}"
-        if label not in node_index:
-            node_index[label] = len(nodes)
-            nodes.append((d.latitude, d.longitude))
-
-    for p in passengers:
-        for prefix, lat, lon in [
-            (f"pickup_{p.id}", p.pickup_lat, p.pickup_lon),
-            (f"dropoff_{p.id}", p.dropoff_lat, p.dropoff_lon),
-        ]:
-            if prefix not in node_index:
-                node_index[prefix] = len(nodes)
-                nodes.append((lat, lon))
-
-    n = len(nodes)
-    adjacency: List[List[Tuple[int, float]]] = [[] for _ in range(n)]
-
-    for i in range(n):
-        distances = []
-        for j in range(n):
-            if i == j:
-                continue
-            dist = haversine_distance(
-                nodes[i][0], nodes[i][1], nodes[j][0], nodes[j][1]
-            )
-            distances.append((dist, j))
-        distances.sort()
-        for dist, j in distances[: min(k_nearest, len(distances))]:
-            adjacency[i].append((j, dist))
-            adjacency[j].append((i, dist))
-
-    return adjacency, node_index, nodes
-
-
-def _dijkstra(
-    adjacency: List[List[Tuple[int, float]]],
-    source: int,
-    n: int,
-) -> List[float]:
-    """
-    Classic Dijkstra's single-source shortest path algorithm.
-
-    Time Complexity:  O((V + E) log V)  with binary heap (heapq)
-    Space Complexity: O(V + E)
-
-    Args:
-        adjacency: adjacency list where adj[u] = [(v, weight), ...]
-        source:    starting node index
-        n:         total number of nodes
-
-    Returns:
-        dist: list of shortest distances from source to every node
-    """
-    INF = float("inf")
-    dist = [INF] * n
-    dist[source] = 0.0
-
-    heap = [(0.0, source)]
-
-    while heap:
-        current_dist, u = heapq.heappop(heap)
-
-        if current_dist > dist[u]:
-            continue
-
-        for v, weight in adjacency[u]:
-            new_dist = dist[u] + weight
-            if new_dist < dist[v]:
-                dist[v] = new_dist
-                heapq.heappush(heap, (new_dist, v))
-
-    return dist
+from utils.road_network import DEFAULT_BOUNDS, RoadNetwork
 
 
 class DijkstraMatcher(MatchingAlgorithm):
     """
-    Graph-based route-aware matching using Dijkstra's Algorithm.
+    Nearest driver by *street* distance, found with Dijkstra's algorithm.
 
-    Constructs a simulated road-network graph from all driver and passenger
-    locations. For each passenger, runs Dijkstra from their pickup node to
-    find the shortest road-network distance to every available driver.
-    The driver with minimum road-distance is selected.
+    Straight-line distance lies: a driver 1 km away across a river may be
+    8 km away by road. For each passenger (in arrival order) this matcher runs
+    Dijkstra from the pickup intersection and picks the available driver with
+    the shortest street route.
 
-    Graph construction: O(N² log N) — N = |drivers| + 2|passengers|
-    Per-passenger Dijkstra: O((V + E) log V)
-    Total:  O(P × (V + E) log V)
+    One Dijkstra run:   O((V + E) log V)   V = intersections, E = streets
+    Per passenger:      one run (cached per intersection) + O(D) to compare
+    Total:              O(P x ((V + E) log V + D))
 
-    Time Complexity:  O(P × (V + E) log V)
+    Time Complexity:  O(P x ((V + E) log V + D))
     Space Complexity: O(V + E)
 
     Trade-offs:
-        + Accounts for real road-network routing paths
-        + Produces a complete route (waypoints) for each trip
-        - Significant pre-processing overhead for graph construction
-        - Best suited when road topology differs significantly from straight-line
+        + Matches by the distance passengers actually wait for
+        + Gives a real street route for each trip
+        - Much heavier than straight-line Greedy
+        - Still serves passengers in arrival order, so it is not globally optimal
     """
 
     @property
     def name(self) -> str:
-        return "Dijkstra Graph Routing"
+        return "Dijkstra Road Routing"
 
     @property
     def time_complexity(self) -> str:
-        return "O(P × (V + E) log V)"
+        return "O(P·((V+E) log V + D))"
 
     @property
     def space_complexity(self) -> str:
@@ -143,68 +49,42 @@ class DijkstraMatcher(MatchingAlgorithm):
         drivers: List[Driver],
         passengers: List[Passenger],
         metrics: MetricsCollector,
+        network: Optional[RoadNetwork] = None,
     ) -> List[Trip]:
+        available = [d for d in drivers if d.available]
+        if not available or not passengers:
+            return []
+
+        if network is None:
+            network = RoadNetwork(bounds=DEFAULT_BOUNDS)
+
         trips: List[Trip] = []
-        available_drivers = [d for d in drivers if d.available]
-
-        if not available_drivers or not passengers:
-            return trips
-
-        adjacency, node_index, nodes = _build_road_graph(available_drivers, passengers)
-        n = len(nodes)
-        used_driver_ids: set = set()
+        used: set = set()
 
         for passenger in passengers:
-            pickup_label = f"pickup_{passenger.id}"
-            dropoff_label = f"dropoff_{passenger.id}"
+            if len(used) == len(available):
+                break
 
-            if pickup_label not in node_index:
+            pickup = (passenger.pickup_lat, passenger.pickup_lon)
+            best_di = -1
+            best_cost = 1 << 62
+            for di, driver in enumerate(available):
+                if di in used:
+                    continue
+                cost = network.cost_micro_km((driver.latitude, driver.longitude), pickup)
+                if cost < best_cost:
+                    best_cost = cost
+                    best_di = di
+
+            if best_di < 0:
                 continue
 
-            pickup_node = node_index[pickup_label]
-            dist_from_pickup = _dijkstra(adjacency, pickup_node, n)
-
-            best_driver: Optional[Driver] = None
-            best_road_dist = float("inf")
-
-            for driver in available_drivers:
-                if driver.id in used_driver_ids:
-                    continue
-                driver_label = f"driver_{driver.id}"
-                driver_node = node_index.get(driver_label)
-                if driver_node is None:
-                    continue
-                road_dist = dist_from_pickup[driver_node]
-                if road_dist < best_road_dist:
-                    best_road_dist = road_dist
-                    best_driver = driver
-
-            if best_driver is None:
-                continue
-
-            dropoff_node = node_index.get(dropoff_label)
-            trip_dist = dist_from_pickup[dropoff_node] if dropoff_node is not None else 0.0
-
-            route = [
-                (best_driver.latitude, best_driver.longitude),
-                (passenger.pickup_lat, passenger.pickup_lon),
-                (passenger.dropoff_lat, passenger.dropoff_lon),
-            ]
-
-            trip = Trip(
-                driver_id=best_driver.id,
-                passenger_id=passenger.id,
-                pickup_distance=best_road_dist,
-                trip_distance=trip_dist,
-                route=route,
-                algorithm_used=self.name,
-                status="completed",
-            )
-
-            best_driver.mark_busy()
-            passenger.assign_driver(best_driver.id)
-            used_driver_ids.add(best_driver.id)
-            metrics.record_match(best_road_dist)
-            trips.append(trip)
+            driver = available[best_di]
+            km = best_cost / MICRO
+            driver.mark_busy()
+            passenger.assign_driver(driver.id)
+            used.add(best_di)
+            metrics.record_match(km)
+            trips.append(build_trip(self.name, driver, passenger, km))
 
         return trips

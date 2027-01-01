@@ -1,104 +1,95 @@
 import heapq
-from typing import List
+from typing import List, Optional
 
 from algorithms.base import MatchingAlgorithm
+from algorithms.common import MICRO, build_trip
 from models.driver import Driver
 from models.passenger import Passenger
 from models.trip import Trip
-from utils.distance import haversine_distance
+from utils.distance import haversine_micro_km
 from utils.metrics import MetricsCollector
+from utils.road_network import RoadNetwork
 
 
 class HeapMatcher(MatchingAlgorithm):
     """
-    Priority Queue (Min-Heap) optimized matching algorithm.
+    Closest-pair-first matching with a min-heap.
 
-    For each passenger, pre-builds a min-heap of all available drivers
-    keyed by distance. The closest driver is extracted in O(log D) time,
-    avoiding the O(D) linear scan of the greedy approach.
+    Greedy serves passengers in the order they arrive, so an early passenger
+    can grab a driver who was much closer to someone else. This matcher puts
+    every (passenger, driver) pair in a min-heap keyed by distance and always
+    commits the globally closest pair that is still free.
 
-    Pre-processing:  O(D log D)  — heapify all available drivers
-    Per passenger:   O(log D)     — heap extract minimum
-    Total:           O(D log D + P log D)
+    Build the heap:      O(P x D)         (heapify is linear)
+    Each pop:            O(log(P x D))
+    Worst case overall:  O(P x D log(P x D)) — pairs are popped lazily and
+                         stale ones (already matched) are skipped.
 
-    Time Complexity:  O((D + P) log D)
-    Space Complexity: O(D)  — heap storage
+    Time Complexity:  O(P x D log(P x D))
+    Space Complexity: O(P x D)
 
     Trade-offs:
-        + Faster per-match than greedy when D is large
-        + Natural re-usability: rebuild heap per passenger as drivers are removed
-        - Higher constant factor due to heap management
-        - Slightly more complex implementation
+        + Never lets a far-away request steal a driver from a much closer one
+        + Usually beats arrival-order Greedy on total pickup distance
+        - Stores every pair, so memory grows fast with fleet size
+        - Still a heuristic: it can miss the best overall assignment
     """
 
     @property
     def name(self) -> str:
-        return "Heap Priority Queue"
+        return "Heap Closest-Pair"
 
     @property
     def time_complexity(self) -> str:
-        return "O((D + P) log D)"
+        return "O(P·D log(P·D))"
 
     @property
     def space_complexity(self) -> str:
-        return "O(D)"
+        return "O(P·D)"
 
     def match(
         self,
         drivers: List[Driver],
         passengers: List[Passenger],
         metrics: MetricsCollector,
+        network: Optional[RoadNetwork] = None,
     ) -> List[Trip]:
+        available = [d for d in drivers if d.available]
+        if not available or not passengers:
+            return []
+
+        heap = [
+            (
+                haversine_micro_km(
+                    p.pickup_lat, p.pickup_lon, d.latitude, d.longitude
+                ),
+                pi,
+                di,
+            )
+            for pi, p in enumerate(passengers)
+            for di, d in enumerate(available)
+        ]
+        heapq.heapify(heap)
+
         trips: List[Trip] = []
-        available_ids = {d.id for d in drivers if d.available}
-        driver_map = {d.id: d for d in drivers}
+        matched_passengers: set = set()
+        matched_drivers: set = set()
+        wanted = min(len(passengers), len(available))
 
-        for passenger in passengers:
-            if not available_ids:
-                break
-
-            heap: List[tuple] = []
-            for driver_id in available_ids:
-                driver = driver_map[driver_id]
-                dist = haversine_distance(
-                    passenger.pickup_lat,
-                    passenger.pickup_lon,
-                    driver.latitude,
-                    driver.longitude,
-                )
-                heapq.heappush(heap, (dist, driver_id))
-
-            if not heap:
+        while heap and len(trips) < wanted:
+            dist, pi, di = heapq.heappop(heap)
+            if pi in matched_passengers or di in matched_drivers:
                 continue
 
-            best_distance, best_driver_id = heapq.heappop(heap)
-            best_driver = driver_map[best_driver_id]
+            driver = available[di]
+            passenger = passengers[pi]
+            km = dist / MICRO
 
-            trip_distance = haversine_distance(
-                passenger.pickup_lat,
-                passenger.pickup_lon,
-                passenger.dropoff_lat,
-                passenger.dropoff_lon,
-            )
-
-            trip = Trip(
-                driver_id=best_driver.id,
-                passenger_id=passenger.id,
-                pickup_distance=best_distance,
-                trip_distance=trip_distance,
-                route=[
-                    (best_driver.latitude, best_driver.longitude),
-                    (passenger.pickup_lat, passenger.pickup_lon),
-                    (passenger.dropoff_lat, passenger.dropoff_lon),
-                ],
-                algorithm_used=self.name,
-                status="completed",
-            )
-
-            best_driver.mark_busy()
-            passenger.assign_driver(best_driver.id)
-            available_ids.discard(best_driver_id)
-            metrics.record_match(best_distance)
-            trips.append(trip)
+            driver.mark_busy()
+            passenger.assign_driver(driver.id)
+            matched_passengers.add(pi)
+            matched_drivers.add(di)
+            metrics.record_match(km)
+            trips.append(build_trip(self.name, driver, passenger, km))
 
         return trips

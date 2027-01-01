@@ -47,3 +47,14 @@ def manhattan_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> fl
     Space Complexity: O(1)
     """
     return abs(lat1 - lat2) + abs(lon1 - lon2)
+
+
+def haversine_micro_km(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
+    """
+    Haversine distance rounded to whole micro-kilometres (1 micro-km = 1 mm).
+
+    The matching algorithms compare these *integers*. Whole numbers compare
+    exactly, so tie-breaking is the same on every machine and in the
+    JavaScript port used by the browser demo.
+    """
+    return int(haversine_distance(lat1, lon1, lat2, lon2) * 1_000_000 + 0.5)
