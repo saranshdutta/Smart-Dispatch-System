@@ -196,6 +196,6 @@ class RoadNetwork:
             "cols": self.cols,
             "bounds": [self.lat_min, self.lat_max, self.lon_min, self.lon_max],
             "seed": self.seed,
-            "nodes": [[round(lat, 6), round(lon, 6)] for lat, lon in self.nodes],
+            "nodes": [[lat, lon] for lat, lon in self.nodes],
             "edges": [[a, b, w] for a, b, w in self.edges],
         }

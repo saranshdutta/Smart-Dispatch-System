@@ -1,0 +1,9 @@
+{
+  "name": "dispatch-lab",
+  "private": true,
+  "type": "module",
+  "description": "Browser engine for Dispatch Lab (tested against the Python engine).",
+  "scripts": {
+    "test": "node --test frontend/engine.test.mjs"
+  }
+}
